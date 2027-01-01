@@ -28,6 +28,23 @@ Stock docking port rotation is disabled when DockRotate is installed, because bo
 
 ( ** ) DockRotate can be compatible with **Kerbal Joint Reinforcement**. KJR configuration may need an update: see https://forum.kerbalspaceprogram.com/index.php?/topic/170484-dockrotate&do=findComment&comment=3305721 and https://forum.kerbalspaceprogram.com/index.php?/topic/170484-14-dockrotate&do=findComment&comment=3424519
 
+# Welding
+
+Engineers in EVA can weld a couple of docked ports: right click on one of the ports from less than 5 meters, and choose "Weld". Both ports are removed, and the parts behind them are joined directly.
+
+The Engineer can also weld from a ladder.
+
+Welding can't be undone, and the game is not saved automatically: do a quicksave before welding if you want to be able to go back.
+
+DockRotate refuses to weld, and tells why, if:
+
+* someone is inside one of the ports;
+* the ports are not in line with a single part behind each of them, or something else is attached to them;
+* one of the ports is the root part;
+* a strut, a fuel line, or another couple of docked ports connects the two sides;
+* something is rotating, or another craft or Kerbal is in the way;
+* the craft is landed or accelerating, or timewarp is active.
+
 # NodeRotate
 
 This module can be used to turn any connection node of any physically significant part into a rotating joint.
