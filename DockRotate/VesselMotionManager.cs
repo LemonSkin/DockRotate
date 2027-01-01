@@ -12,6 +12,8 @@ namespace DockRotate
 
 		private int rotCount = 0;
 
+		public bool welding = false;
+
 		public static VesselMotionManager get(Vessel v)
 		{
 			if (!v)

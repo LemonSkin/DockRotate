@@ -46,20 +46,18 @@ namespace DockRotate
 			return ret;
 		}
 
-		private JointWelder welder;
-
 		private BaseEvent WeldEvent = null;
 		[KSPEvent(
 			guiName = "#DCKROT_weld",
 			guiActive = false,
-			guiActiveUnfocused = DEBUGMODE,
+			guiActiveUnfocused = true,
 			externalToEVAOnly = true,
 			unfocusedRange = 5f,
 			guiActiveEditor = false
 		)]
 		public void Weld()
 		{
-			if (welder == null)
+			if (!hasJointMotion)
 				return;
 			Vessel EVAvessel = FlightGlobals.ActiveVessel;
 			if (!EVAvessel.isEVA)
@@ -83,15 +81,8 @@ namespace DockRotate
 				ScreenMessages.PostScreenMessage(Localizer.Format("#DCKROT_engineer_needed"), 5f, ScreenMessageStyle.UPPER_CENTER);
 				return;
 			}
-			StartCoroutine(welder.doWeld(EVAmodule));
+			new JointWelder(jointMotion.joint).start(EVAmodule);
 		}
-
-        public void disableWeld()
-        {
-            welder = null;
-            if (WeldEvent != null)
-                WeldEvent.guiActiveUnfocused = false;
-        }
 
 		private BaseEvent SwitchToReadyEvent = null;
 		[KSPEvent(
@@ -153,7 +144,8 @@ namespace DockRotate
 		)]
 		public void CheckWeldability()
 		{
-			JointWelder.get(jointMotion ? jointMotion.joint : null, true);
+			string err = new JointWelder(jointMotion ? jointMotion.joint : null).check();
+			log(desc(), ": " + (err == null ? "WELDABLE" : "NOT WELDABLE: " + err));
 		}
 
 		[KSPEvent(
@@ -163,10 +155,7 @@ namespace DockRotate
 		)]
 		public void WeldCouple()
 		{
-			JointWelder welder = JointWelder.get(jointMotion ? jointMotion.joint : null, true);
-			if (welder != null)
-				StartCoroutine(welder.doWeld(null));
-
+			new JointWelder(jointMotion ? jointMotion.joint : null).start(null);
 		}
 
 		protected override void fillInfo()
@@ -305,8 +294,7 @@ namespace DockRotate
 				log(desc(), ": new docked state " + isDocked);
 			}
 
-			welder = hasJointMotion ? JointWelder.get(jointMotion.joint, false) : null;
-			WeldEvent.guiActiveUnfocused = DEBUGMODE && welder != null;
+			WeldEvent.guiActiveUnfocused = hasJointMotion && JointWelder.isCandidate(jointMotion.joint);
 
 			if (hasJointMotion && jointMotion.joint.Host == part && !frozenFlag) {
 				float snap = autoSnapStep();

@@ -524,11 +524,9 @@ namespace DockRotate
 			return GameSettings.MODIFIER_KEY.GetKey();
 		}
 
-		public bool forceUnlocked = false;
-
 		public bool IsJointUnlocked()
 		{
-			bool ret = forceUnlocked || currentRotation();
+			bool ret = currentRotation();
 			if (verboseEvents || ret)
 				log(desc(), ".IsJointUnlocked() is " + ret);
 			return ret;
@@ -673,7 +671,6 @@ namespace DockRotate
 
 			jointMotion = null;
 			hasJointMotion = false;
-			forceUnlocked = false;
 			nodeRole = "None";
 			anglePosition = rotationAngle();
 			angleVelocity = 0f;

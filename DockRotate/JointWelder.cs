@@ -1,298 +1,378 @@
-﻿using System.Collections;
+﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using KSP.Localization;
 
 namespace DockRotate
 {
+	// Replaces a couple of docked ports with a direct joint:
+	//
+	// newParentPart > parentPart > childPart > newChildPart
+	// newParentPart > newChildPart
+	//
+	// Everything is checked before starting, then the weld is done in a single step,
+	// so nothing can happen to the vessel halfway.
+
 	public class JointWelder
 	{
-		private ModuleDockRotate parentDR, childDR;
+		private readonly PartJoint joint;
+		private Vessel vessel;
 		private Part parentPart, childPart;
 		private Part newParentPart, newChildPart;
-		private Vector3 newParentOffset;
-		private bool valid = false;
+		private Vector3 newParentOffset; // in newChildPart's pristine space
 
-		public static JointWelder get(PartJoint joint, bool verbose)
+		public JointWelder(PartJoint joint)
 		{
-			JointWelder ret = new JointWelder(joint, verbose);
-			return ret.valid ? ret : null;
+			this.joint = joint;
 		}
 
-		private JointWelder(PartJoint joint, bool verbose)
+		public static bool isCandidate(PartJoint joint)
+		// true if it makes sense to show the weld command
 		{
-			string sep = new string('-', 60);
-			if (verbose)
-				log(sep);
-			this.valid = setup(joint, verbose);
-			if (verbose)
-				log("WELDABLE " + this.valid);
-			if (verbose)
-				log(sep);
+			return joint && joint.Host && joint.Target
+				&& joint == joint.Host.attachJoint && joint.Host.parent == joint.Target
+				&& joint.Host.FindModuleImplementing<ModuleDockingNode>()
+				&& joint.Target.FindModuleImplementing<ModuleDockingNode>();
 		}
 
-		private bool setup(PartJoint joint, bool verbose = false)
+		/******** checks ********/
+
+		public string check()
+		// returns null if the weld is possible, or the localized reason why it's not
 		{
-			if (!joint) {
-				if (verbose)
-					log("setup(): no joint");
-				return false;
-			}
-			if (joint != joint.Host.attachJoint) {
-				if (verbose)
-					log(joint.desc() + "setup(): not attachJoint");
-				return false;
-			}
+			if (!isCandidate(joint) || !joint.safetyCheck())
+				return reason("not_docked");
 
 			childPart = joint.Host;
-			childDR = childPart.FindModuleImplementing<ModuleDockRotate>();
 			parentPart = joint.Target;
-			parentDR = parentPart.FindModuleImplementing<ModuleDockRotate>();
+			vessel = childPart.vessel;
 
-			if (!weldable(childPart, verbose) || !weldable(parentPart, verbose))
-				return false;
+			if (vessel.packed || TimeWarp.CurrentRate != 1f)
+				return reason("timewarp");
+			if (vessel.LandedOrSplashed)
+				return reason("landed");
+			if (vessel.geeForce > 0.1)
+				return reason("accelerating");
 
+			if (childPart.protoModuleCrew.Count > 0 || parentPart.protoModuleCrew.Count > 0)
+				return reason("crew");
+
+			if (!parentPart.parent)
+				return reason("root");
+			if (childPart.children.Count != 1 || parentPart.children.Count != 1)
+				return reason("not_in_line");
 			newChildPart = childPart.children[0];
 			newParentPart = parentPart.parent;
 
-			AttachNode childNode = childPart.FindAttachNodeByPart(newChildPart);
-			if (childNode == null)
-				childNode = childPart.srfAttachNode;
-			AttachNode parentNode = parentPart.FindAttachNodeByPart(newParentPart);
-			if (parentNode == null)
-				parentNode = parentPart.srfAttachNode;
+			AttachNode childNode = inLineNode(childPart, newChildPart);
+			AttachNode parentNode = inLineNode(parentPart, newParentPart);
+			if (childNode == null || parentNode == null)
+				return reason("not_in_line");
 
-			if (verbose) {
-				log("CNODE " + childNode.desc());
-				log("PNODE " + parentNode.desc());
+			if (!newChildPart.hasPhysics() || !newParentPart.hasPhysics()
+				|| !childPart.hasPhysics() || !parentPart.hasPhysics())
+				return reason("no_physics");
+
+			List<ModuleBaseRotate> rotors = vessel.FindPartModulesImplementing<ModuleBaseRotate>();
+			for (int i = 0; i < rotors.Count; i++)
+				if (rotors[i].isRotating())
+					return reason("rotating");
+
+			PartSet moving = PartSet.allPartsFromHere(newChildPart);
+
+			for (int i = 0; i < vessel.parts.Count; i++) {
+				CompoundPart link = vessel.parts[i] as CompoundPart;
+				if (link && link.target && crosses(moving, link.parent, link.target))
+					return reason("strut");
 			}
 
-			if (childNode == null || parentNode == null) {
-				if (verbose)
-					log("setup(): missing node");
+			List<ModuleDockingNode> ports = vessel.FindPartModulesImplementing<ModuleDockingNode>();
+			for (int i = 0; i < ports.Count; i++) {
+				PartJoint loop = ports[i].sameVesselDockJoint;
+				if (loop && loop != joint && crosses(moving, loop.Host, loop.Target))
+					return reason("loop");
+			}
+
+			newParentOffset = parentNode.position.STp(parentPart, newChildPart)
+				- childNode.position.STp(childPart, newChildPart);
+			newParentOffset = Vector3.Project(newParentOffset,
+				portAxis(childPart).STd(childPart, newChildPart));
+
+			Vector3 move = newParentOffset.STd(newChildPart, newParentPart).Td(newParentPart.T(), null);
+			string obstacle = findObstacle(moving, move);
+			if (obstacle != null)
+				return reason("obstacle", obstacle);
+
+			return null;
+		}
+
+		private static string reason(string id, string arg = "")
+		{
+			return Localizer.Format("#DCKROT_weld_" + id, arg);
+		}
+
+		private bool crosses(PartSet moving, Part p1, Part p2)
+		// true if it links parts that are going to move relative to each other, or to be removed
+		{
+			if (!p1 || !p2)
+				return false;
+			return p1 == childPart || p1 == parentPart
+				|| p2 == childPart || p2 == parentPart
+				|| moving.contains(p1) != moving.contains(p2);
+		}
+
+		private static Vector3 portAxis(Part port)
+		{
+			ModuleDockingNode mdn = port.FindModuleImplementing<ModuleDockingNode>();
+			return Vector3.forward.Td(mdn.T(), port.T());
+		}
+
+		private static AttachNode inLineNode(Part port, Part other)
+		// returns the node of port attached to other, only if it's opposite to the docking side
+		{
+			if (stackNode(other, port) == null)
+				return null;
+			AttachNode node = stackNode(port, other);
+			if (node == null || Vector3.Dot(node.orientation.normalized, portAxis(port).normalized) > -0.99f)
+				return null;
+			return node;
+		}
+
+		private static AttachNode stackNode(Part part, Part other)
+		{
+			for (int i = 0; i < part.attachNodes.Count; i++) {
+				AttachNode n = part.attachNodes[i];
+				if (n != null && n != part.srfAttachNode && n.attachedPart == other)
+					return n;
+			}
+			return null;
+		}
+
+		private string findObstacle(PartSet moving, Vector3 move)
+		// name of a foreign vessel that would overlap with the parts to be moved
+		{
+			foreach (Part part in moving.Values) {
+				Collider[] cols = part.GetComponentsInChildren<Collider>();
+				for (int i = 0; i < cols.Length; i++) {
+					Collider c = cols[i];
+					if (!c.enabled || c.isTrigger)
+						continue;
+					Collider[] near = Physics.OverlapBox(c.bounds.center + move, c.bounds.extents);
+					for (int j = 0; j < near.Length; j++) {
+						if (near[j].isTrigger)
+							continue;
+						Part other = near[j].GetComponentInParent<Part>();
+						if (!other || other.vessel == vessel || isCarried(moving, other.vessel))
+							continue;
+						if (Physics.ComputePenetration(
+							c, c.transform.position + move, c.transform.rotation,
+							near[j], near[j].transform.position, near[j].transform.rotation,
+							out Vector3 dir, out float dist))
+							return other.vessel.GetDisplayName();
+					}
+				}
+			}
+			return null;
+		}
+
+		private static bool isCarried(PartSet moving, Vessel v)
+		// true for a Kerbal on a ladder of the parts to be moved
+		{
+			KerbalEVA EVA = v.isEVA ? v.evaController : null;
+			return EVA && EVA.OnALadder && EVA.LadderPart && moving.contains(EVA.LadderPart);
+		}
+
+		/******** execution ********/
+
+		public bool start(KerbalEVA EVA)
+		{
+			string err = check();
+			if (err != null) {
+				refuse(err);
 				return false;
 			}
 
-			newParentOffset = parentNode.position.STp(parentNode.owner, newChildPart)
-				- childNode.position.STp(childNode.owner, newChildPart);
-			if (verbose)
-				log("DIFF " + newParentOffset.magnitude.ToString("F2") + " " + newParentOffset.ToString("F2"));
-
-			ModuleDockingNode mdn = childPart.FindModuleImplementing<ModuleDockingNode>();
-			if (!mdn) {
-				if (verbose)
-					log("setup(): no ModuleDockingNode");
+			VesselMotionManager vmm = VesselMotionManager.get(vessel);
+			if (!vmm || vmm.welding)
 				return false;
-			}
-			Vector3 newChildAxis = Vector3.forward.Td(mdn.T(), mdn.part.T()).STd(mdn.part, newChildPart);
-			if (verbose)
-				log("AXIS " + newChildAxis.magnitude.ToString("F2") + " " + newChildAxis.ToString("F2"));
-			newParentOffset = Vector3.Project(newParentOffset, newChildAxis);
-			if (verbose)
-				log("OFFS " + newParentOffset.magnitude.ToString("F2") + " " + newParentOffset.ToString("F2"));
-
+			vmm.welding = true;
+			// run by the vessel, because the ports are going to be destroyed
+			vmm.StartCoroutine(doWeld(vmm, EVA));
 			return true;
 		}
 
-		private static bool weldable(Part p, bool verbose)
+		private static void refuse(string err)
 		{
-			if (!p.parent) {
-				if (verbose)
-					log(p.desc() + ".weldable(): no parent");
-				return false;
-			}
-			if (p.children == null) {
-				if (verbose)
-					log(p.desc() + ".weldable(): no children");
-				return false;
-			}
-			if (p.children.Count != 1) {
-				if (verbose)
-					log(p.desc() + ".weldable(): has " + p.children.Count + " children");
-				return false;
-			}
-			int nn = p.namedAttachNodes(false).Count;
-			if (nn != 2) {
-				if (verbose)
-					log(p.desc() + ".weldable(): has " + nn + " nodes");
-				return false;
-			}
-			return true;
+			log("REFUSED: " + err);
+			message("#DCKROT_weld_refused", err);
 		}
 
-		private void dumpNodes()
+		private static void message(string id, string arg = "")
 		{
-			for (Part p = newChildPart; p && p != newParentPart.parent; p = p.parent)
-				dumpNodes(p);
+			ScreenMessages.PostScreenMessage(Localizer.Format(id, arg), 8f, ScreenMessageStyle.UPPER_CENTER);
 		}
 
-		private void dumpNodes(Part p)
+		private IEnumerator doWeld(VesselMotionManager vmm, KerbalEVA EVA)
 		{
-			List<AttachNode> nodes = p.allAttachNodes();
-
-			string desc = p.desc() + " nodes:";
-
-			for (int i = 0; i < nodes.Count; i++) {
-				AttachNode n = nodes[i];
-				desc += "\n\t[" + i + "] \"" + n.id + "\" -> " + n.attachedPart.desc();
-				AttachNode c = n.FindOpposingNode();
-				if (c != null)
-					desc += ", " + c.desc();
-			}
-			log(desc);
-		}
-
-		private void dumpJoints()
-		{
-			int i = 0;
-			for (Part p = newChildPart; p && p != newParentPart.parent; p = p.parent)
-				log("ATTACH[" + ++i + "] " + p.physicalSignificance + " " + p.PhysicsSignificance + " " + p.attachJoint.desc());
-		}
-
-		public IEnumerator doWeld(KerbalEVA EVA)
-		{
-			log("WELDING!");
-
-            parentDR.disableWeld();
-            childDR.disableWeld();
-
-			dumpNodes();
-			dumpJoints();
-
-			if (EVA) {
-				EVA.DebugFSMState = true;
-				EVA.Weld(childPart);
+			if (EVA && !EVA.OnALadder) { // no weld animation on ladders
+				// don't aim at the ports, they won't be there at the end of the animation
+				EVA.Weld(newParentPart);
 				yield return new WaitForSeconds(2f);
 			}
 
-			PartJoint joint = childPart.attachJoint;
-			ConfigurableJointManager[] cjm = new ConfigurableJointManager[joint.joints.Count];
-			for (int i = 0; i < cjm.Length; i++)
-				cjm[i].setup(joint.joints[i]);
+			// this resumes after Update(): joints destroyed here
+			// are really gone before the next physics step
 
-			childDR.forceUnlocked = parentDR.forceUnlocked = true;
-			childPart.vessel.KJRNextCycleAllAutoStrut();
-			childPart.releaseCrossAutoStruts(true);
-			parentPart.releaseCrossAutoStruts(true);
-			VesselMotionManager.get(childPart.vessel).changeCount(1);
+			yield return null;
 
-			Vector3 ofs = -newParentOffset.STd(newChildPart, childPart);
-			float T = 4f;
-			float t = 0f;
+			string err = check(); // things may have changed during the animation
+			if (err != null) {
+				vmm.welding = false;
+				refuse(err);
+				yield break;
+			}
 
-			while (t < T) {
-				t += Time.fixedDeltaTime;
-				float p = 0.5f - 0.5f * Mathf.Cos(Mathf.PI * t / T);
-				// log("t = " + t + ", p = " + p);
-				for (int i = 0; i < cjm.Length; i++) {
-					Vector3 pos = p * ofs.Td(childPart.T(), joint.joints[i].T());
-					cjm[i].setPosition(pos);
-				}
+			int expectedParts = vessel.parts.Count - 2;
+			bool failed = false;
+			try {
+				weldNow();
+			} catch (Exception e) {
+				log("EXCEPTION: " + e);
+				failed = true;
+			}
+
+			for (int i = 0; i < 5; i++)
 				yield return new WaitForFixedUpdate();
-			}
+			vmm.welding = false;
 
-			for (int i = 0; i < cjm.Length; i++) {
-				Vector3 pos = ofs.Td(childPart.T(), joint.joints[i].T());
-				cjm[i].setPosition(pos);
-			}
-
-			staticizeOrgInfo();
-			staticizeTree();
-			staticizeNodes();
-			staticizeJoints();
-
-			childDR.forceUnlocked = parentDR.forceUnlocked = false;
-
-			VesselMotionManager.get(newChildPart.vessel).changeCount(-1);
-
-			dumpNodes();
-			dumpJoints();
-
-			if (EVA)
-				yield return new WaitForSeconds(2f);
-			destroy(childPart);
-			destroy(parentPart);
-
-			log("WELDED!");
+			if (!failed)
+				failed = !verify(expectedParts);
+			log(failed ? "FAILED!" : "WELDED!");
+			message(failed ? "#DCKROT_weld_failed" : "#DCKROT_weld_done");
 		}
 
-		private void staticizeOrgInfo()
+		private void weldNow()
 		{
-			Vector3 offset = newParentOffset.STd(newChildPart, newChildPart.vessel.rootPart);
-			propagateOffset(newChildPart, offset);
-		}
+			log("WELDING " + parentPart.desc() + " " + childPart.desc()
+				+ ", offset " + newParentOffset.magnitude.ToString("F3"));
 
-		private void staticizeTree()
-		{
-			log("staticizeTree()");
+			// KJR and autostrut joints would fight against the new position
 
-			newChildPart.parent = newParentPart;
+			vessel.KJRNextCycleAllAutoStrut();
+			for (int i = 0; i < vessel.parts.Count; i++)
+				vessel.parts[i].ReleaseAutoStruts();
 
-			newParentPart.children.Clear();
-			newParentPart.children.Add(parentPart);
-			newParentPart.children.AddRange(childPart.children);
+			propagateOffset(newChildPart, newParentOffset.STd(newChildPart, vessel.rootPart));
+			moveParts();
+			rewireTree();
+			rewireNodes();
 
-			childPart.children.Clear();
-		}
+			// both parts are now in their exact relative position, so flexing isn't made permanent
+			newChildPart.CreateAttachJoint(AttachModes.STACK);
 
-		private void staticizeNodes()
-		{
-			log("staticizeNodes()");
-			List<AttachNode> nodes = new List<AttachNode>();
-			nodes.AddRange(newChildPart.attachNodes);
-			nodes.Add(newChildPart.srfAttachNode);
-			nodes.AddRange(newParentPart.attachNodes);
-			nodes.Add(newParentPart.srfAttachNode);
-			for (int i = 0; i < nodes.Count; i++) {
-				AttachNode n = nodes[i];
-				if (n == null)
-					continue;
-				Part r = (n.attachedPart == childPart) ? newParentPart :
-					(n.attachedPart == parentPart) ? newChildPart :
-					null;
-				if (r == null || r == n.owner)
-					continue;
-				string oldDesc = n.desc();
-				n.attachedPart = r;
-				n.attachedPartId = r.flightID;
-				log("RENODE " + oldDesc + " -> " + n.desc());
-			}
-		}
+			childPart.Die();
+			parentPart.Die();
 
-		private void staticizeJoints()
-		{
-			log("staticizeJoints()");
-			List<Part> q = new List<Part>();
-			q.Add(newChildPart);
-			for (int i = 0; i < q.Count; i++) {
-				Part p = q[i];
-				if (!p)
-					continue;
-				string ajd = p.attachJoint.desc();
-				if (p.attachJoint.Target == childPart) {
-					p.CreateAttachJoint(AttachModes.STACK);
-					log("REATTACH " + ajd + " -> " + p.attachJoint.desc());
-				}
-				if (p.physicalSignificance != Part.PhysicalSignificance.FULL)
-					q.AddRange(p.children);
-			}
+			vessel.CycleAllAutoStrut();
+			vessel.KJRNextCycleAllAutoStrut();
 		}
 
 		private static void propagateOffset(Part part, Vector3 offset)
 		{
-			if (!part)
-				return;
 			part.orgPos += offset;
 			for (int i = 0; i < part.children.Count; i++)
 				propagateOffset(part.children[i], offset);
 		}
 
-		private void destroy(Part part)
+		private void moveParts()
+		// moves newChildPart to its new pristine position relative to newParentPart,
+		// and everything attached to it rigidly along
 		{
-			if (part)
-				part.Die();
+			Transform pt = newParentPart.T();
+			Quaternion orgToWorld = pt.rotation * newParentPart.orgRot.inverse();
+			Vector3 newPos = pt.position + orgToWorld * (newChildPart.orgPos - newParentPart.orgPos);
+			Quaternion newRot = orgToWorld * newChildPart.orgRot;
+
+			Vector3 oldPos = newChildPart.T().position;
+			Quaternion rot = newRot * newChildPart.T().rotation.inverse();
+			Vector3 angVel = newParentPart.rb.angularVelocity;
+
+			PartSet moving = PartSet.allPartsFromHere(newChildPart);
+			List<Part> parts = new List<Part>(moving.Values);
+			List<Vessel> loaded = FlightGlobals.VesselsLoaded;
+			for (int i = 0; i < loaded.Count; i++)
+				if (isCarried(moving, loaded[i]))
+					parts.Add(loaded[i].rootPart);
+
+			for (int i = 0; i < parts.Count; i++) {
+				Part part = parts[i];
+				if (part.physicalSignificance != Part.PhysicalSignificance.FULL || !part.rb)
+					continue; // moves with its parent
+				Transform t = part.T();
+				Vector3 from = t.position;
+				Vector3 to = rot * (from - oldPos) + newPos;
+				t.SetPositionAndRotation(to, rot * t.rotation);
+				part.rb.velocity += Vector3.Cross(angVel, to - from);
+			}
 		}
 
-		protected static bool log(string msg1, string msg2 = "")
+		private void rewireTree()
+		// only touches the welded link: other children of newParentPart must be kept
+		{
+			childPart.children.Remove(newChildPart);
+			newChildPart.parent = newParentPart;
+			newParentPart.children.Add(newChildPart);
+		}
+
+		private void rewireNodes()
+		{
+			rewireNode(stackNode(newChildPart, childPart), newParentPart);
+			rewireNode(stackNode(newParentPart, parentPart), newChildPart);
+		}
+
+		private static void rewireNode(AttachNode node, Part part)
+		{
+			node.attachedPart = part;
+			node.attachedPartId = part.flightID;
+		}
+
+		private bool verify(int expectedParts)
+		{
+			bool ok = true;
+
+			if (!vessel || !newChildPart || !newParentPart) {
+				log("VERIFY: parts are missing");
+				return false;
+			}
+
+			if (vessel.parts.Count != expectedParts) {
+				log("VERIFY: " + vessel.parts.Count + " parts, expected " + expectedParts);
+				ok = false;
+			}
+
+			PartSet tree = PartSet.allPartsFromHere(vessel.rootPart);
+			for (int i = 0; i < vessel.parts.Count; i++) {
+				Part p = vessel.parts[i];
+				bool attached = p == vessel.rootPart || p.parent && p.parent.children.Contains(p)
+					&& (p.physicalSignificance != Part.PhysicalSignificance.FULL || p.attachJoint);
+				if (!tree.contains(p) || !attached) {
+					log("VERIFY: " + p.desc() + " is not attached");
+					ok = false;
+				}
+			}
+
+			Vector3 pos = newChildPart.T().position.Tp(null, newParentPart.T());
+			Vector3 org = Vector3.zero.STp(newChildPart, newParentPart);
+			float err = (pos - org).magnitude;
+			log("VERIFY: position error " + err.ToString("F4"));
+			if (err > 0.1f)
+				ok = false;
+
+			return ok;
+		}
+
+		private static bool log(string msg1, string msg2 = "")
 		{
 			return Extensions.log(nameof(JointWelder) + ": " + msg1, msg2);
 		}
