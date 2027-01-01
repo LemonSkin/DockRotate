@@ -740,6 +740,12 @@ namespace DockRotate
 
 			setupDoneAt = Time.frameCount;
 
+			if (!hasJointMotion && !vessel.packed && frozenRotation != Vector3.zero) {
+				// or it would restart by itself at next docking
+				log(desc(), ": nothing to rotate, forgetting frozen rotation " + frozenRotation.desc());
+				frozenRotation = Vector3.zero;
+			}
+
 			enabled = hasJointMotion;
 		}
 
@@ -1287,6 +1293,9 @@ namespace DockRotate
 		{
 			if (HighLogic.LoadedSceneIsEditor) {
 				log(desc(), ".enqueueRotation(): " + angle + "\u00b0 in editor");
+
+				if (SmoothMotion.isContinuous(ref angle))
+					return false; // no continuous rotation in editor
 
 				Part host = findHostPartInEditor(false);
 				if (!host || !host.parent)

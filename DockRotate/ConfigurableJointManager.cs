@@ -51,6 +51,41 @@ namespace DockRotate
 				Extensions.log("JointManager: tgtRot0 = " + tgtRot0.desc());
 		}
 
+		// Setting axis and secondaryAxis on a live joint used to move the joint's rest
+		// pose. Newer Unity versions (seen in KSP Retooled, Unity 6000.7) ignore it, and
+		// the joint violently snaps back as soon as targetRotation is reset.
+		// On those versions the joint must be rebuilt to change its rest pose.
+		public static readonly bool needsRebuild = !Application.unityVersion.StartsWith("2019.");
+
+		public void rebuild(Vector3 hostPos, Quaternion hostRot)
+		// hostPos and hostRot are the world pose the joint must hold
+		// with targetRotation = tgtRot0 and targetPosition = tgtPos0
+		{
+			Rigidbody body = joint.connectedBody;
+			if (!body)
+				return;
+
+			Transform t = joint.transform;
+			Vector3 savedPos = t.position;
+			Quaternion savedRot = t.rotation;
+
+			// the rest pose is the one with no target rotation: undo tgtRot0 around the anchor
+			Vector3 anchor = Vector3.Scale(joint.anchor, t.lossyScale);
+			Quaternion restRot = hostRot * J2Lr(tgtRot0);
+			Vector3 restPos = hostPos + hostRot * anchor - restRot * anchor;
+
+			// reconnecting takes the current transforms as rest pose,
+			// so joint flexing would be made permanent without this temporary move
+			t.SetPositionAndRotation(restPos, restRot);
+			Vector3 connectedAnchor = joint.connectedAnchor;
+			joint.targetRotation = tgtRot0;
+			joint.targetPosition = tgtPos0;
+			joint.connectedBody = null;
+			joint.connectedBody = body;
+			joint.connectedAnchor = connectedAnchor;
+			t.SetPositionAndRotation(savedPos, savedRot);
+		}
+
 		public void setPosition(Vector3 position)
 		{
 			joint.targetPosition = tgtPos0 + L2Jd(position);
