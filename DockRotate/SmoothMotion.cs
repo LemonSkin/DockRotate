@@ -73,7 +73,8 @@ namespace DockRotate
 		public void abort()
 		{
 			finished = true;
-			onStop();
+			if (started)
+				onStop();
 		}
 
 		public void brake()

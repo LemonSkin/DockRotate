@@ -1,30 +1,30 @@
 {
 	"NAME": "DockRotate",
-	"DOWNLOAD": "https://github.com/peteletroll/DockRotate/releases",
-	"URL": "https://raw.githubusercontent.com/peteletroll/DockRotate/master/Resources/DockRotate.version",
+	"DOWNLOAD": "https://github.com/LemonSkin/DockRotate/releases",
+	"URL": "https://raw.githubusercontent.com/LemonSkin/DockRotate/master/Resources/DockRotate.version",
 	"GITHUB": {
-		"USERNAME": "peteletroll",
+		"USERNAME": "LemonSkin",
 		"REPOSITORY": "DockRotate"
 	},
 	"VERSION": {
 		"MAJOR": 1,
-		"MINOR": 12,
-		"PATCH": 5,
-		"BUILD": 57
+		"MINOR": 13,
+		"PATCH": 1,
+		"BUILD": 58
 	},
 	"KSP_VERSION": {
 		"MAJOR": 1,
-		"MINOR": 12,
-		"PATCH": 5
+		"MINOR": 13,
+		"PATCH": 1
 	},
 	"KSP_VERSION_MIN": {
 		"MAJOR": 1,
-		"MINOR": 12,
-		"PATCH": 4
+		"MINOR": 13,
+		"PATCH": 1
 	},
 	"KSP_VERSION_MAX": {
 		"MAJOR": 1,
-		"MINOR": 12,
+		"MINOR": 13,
 		"PATCH": 99
 	}
 }

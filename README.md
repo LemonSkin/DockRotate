@@ -24,11 +24,9 @@ Forum page: https://forum.kerbalspaceprogram.com/index.php?/topic/170484-dockrot
 
 ( * ) Should work with any port based on ModuleDockingNode.
 
+Stock docking port rotation is disabled when DockRotate is installed, because both would drive the same joint. To get it back, remove the `canRotate` patch from DockRotate.cfg.
+
 ( ** ) DockRotate can be compatible with **Kerbal Joint Reinforcement**. KJR configuration may need an update: see https://forum.kerbalspaceprogram.com/index.php?/topic/170484-dockrotate&do=findComment&comment=3305721 and https://forum.kerbalspaceprogram.com/index.php?/topic/170484-14-dockrotate&do=findComment&comment=3424519
-
-# Welding
-
-Engineers in EVA can weld docking port pairs.
 
 # NodeRotate
 

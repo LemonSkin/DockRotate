@@ -243,11 +243,13 @@ namespace DockRotate
 			if (snap < 0.1f)
 				return 0f;
 			float refAngle = !rotCur ? rotationAngle() :
-				rotCur.isContinuous() ? rotationAngle() + rotCur.curBrakingSpace() + snap * Mathf.Sign(rotCur.vel) / 2f :
+				rotCur.isContinuous() ? rotationAngle() + rotCur.curBrakingSpace() :
 				orgRot + rotCur.tgt;
 			if (float.IsNaN(refAngle))
 				return 0f;
-			float snapAngle = snap * Mathf.Floor(refAngle / snap + 0.5f);
+			// during continuous rotation, choose the next snap angle ahead
+			float ahead = rotCur && rotCur.isContinuous() ? snap * Mathf.Sign(rotCur.vel) / 2f : 0f;
+			float snapAngle = snap * Mathf.Floor((refAngle + ahead) / snap + 0.5f);
 			return snapAngle - refAngle;
 		}
 
@@ -493,12 +495,12 @@ namespace DockRotate
 
 		public void staticize()
 		{
-			staticizeJoints();
-			staticizeOrgInfo();
+			bool orgInfoValid = staticizeOrgInfo();
+			staticizeJoints(orgInfoValid);
 			jm.updateOrgRot();
 		}
 
-		private void staticizeJoints()
+		private void staticizeJoints(bool orgInfoValid)
 		{
 			int c = jm.joint.joints.Count;
 			for (int i = 0; i < c; i++) {
@@ -510,10 +512,12 @@ namespace DockRotate
 
 				// staticize joint rotation
 
-				Quaternion localRotation = ji.localAxis.rotation(pos);
-				j.axis = localRotation * j.axis;
-				j.secondaryAxis = localRotation * j.secondaryAxis;
-				j.targetRotation = ji.cjm.tgtRot0;
+				if (!ConfigurableJointManager.needsRebuild) {
+					Quaternion localRotation = ji.localAxis.rotation(pos);
+					j.axis = localRotation * j.axis;
+					j.secondaryAxis = localRotation * j.secondaryAxis;
+					j.targetRotation = ji.cjm.tgtRot0;
+				}
 
 				// staticize joint position
 
@@ -522,8 +526,28 @@ namespace DockRotate
 					+ ji.connectedBodyNode;
 				j.targetPosition = ji.cjm.tgtPos0;
 
+				if (ConfigurableJointManager.needsRebuild) {
+					getHostPose(j, orgInfoValid, out Vector3 hostPos, out Quaternion hostRot);
+					ji.cjm.rebuild(hostPos, hostRot);
+				}
+
 				ji.cjm.setup();
 			}
+		}
+
+		private void getHostPose(ConfigurableJoint j, bool orgInfoValid, out Vector3 hostPos, out Quaternion hostRot)
+		// world pose the joint's host should have, without flexing
+		{
+			hostPos = j.transform.position;
+			hostRot = j.transform.rotation;
+			if (!orgInfoValid || j.transform != hostPart.T() || j.connectedBody != targetPart.rb
+				|| targetPart.rb.transform != targetPart.T())
+				return; // no reference available, keep current pose
+
+			Transform t = targetPart.T();
+			Quaternion orgToWorld = t.rotation * targetPart.orgRot.inverse();
+			hostPos = t.position + orgToWorld * (hostPart.orgPos - targetPart.orgPos);
+			hostRot = orgToWorld * hostPart.orgRot;
 		}
 
 		private bool staticizeOrgInfo()

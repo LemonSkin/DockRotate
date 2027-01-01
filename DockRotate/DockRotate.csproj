@@ -9,7 +9,9 @@
     <OutputType>Library</OutputType>
     <RootNamespace>DockRotate</RootNamespace>
     <AssemblyName>DockRotate</AssemblyName>
-    <TargetFrameworkVersion>v4.5</TargetFrameworkVersion>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <!-- KSP install folder, override with the KSP_DIR environment variable or -p:KSP_DIR=... -->
+    <KSP_DIR Condition=" '$(KSP_DIR)' == '' ">C:\Program Files (x86)\Steam\steamapps\common\Kerbal Space Program</KSP_DIR>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DebugSymbols>true</DebugSymbols>
@@ -46,23 +48,23 @@
   </ItemGroup>
   <ItemGroup>
     <Reference Include="Assembly-CSharp">
-      <HintPath>..\..\..\KSP\KSP_linux\KSP_Data\Managed\Assembly-CSharp.dll</HintPath>
+      <HintPath>$(KSP_DIR)\KSP_x64_Data\Managed\Assembly-CSharp.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
-      <HintPath>..\..\..\KSP\KSP_linux\KSP_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+      <HintPath>$(KSP_DIR)\KSP_x64_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.PhysicsModule">
-      <HintPath>..\..\..\KSP\KSP_linux\KSP_Data\Managed\UnityEngine.PhysicsModule.dll</HintPath>
+      <HintPath>$(KSP_DIR)\KSP_x64_Data\Managed\UnityEngine.PhysicsModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.AudioModule">
-      <HintPath>..\..\..\KSP\KSP_linux\KSP_Data\Managed\UnityEngine.AudioModule.dll</HintPath>
+      <HintPath>$(KSP_DIR)\KSP_x64_Data\Managed\UnityEngine.AudioModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="System">
-      <HintPath>..\..\..\KSP\KSP_linux\KSP_Data\Managed\System.dll</HintPath>
+      <HintPath>$(KSP_DIR)\KSP_x64_Data\Managed\System.dll</HintPath>
       <Private>False</Private>
     </Reference>
   </ItemGroup>

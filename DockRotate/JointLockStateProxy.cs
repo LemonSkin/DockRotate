@@ -4,7 +4,11 @@ namespace DockRotate
 {
 	public class JointLockStateProxy: PartModule, IJointLockState
 	{
+#if DEBUG
 		public bool verboseEvents = true;
+#else
+		public bool verboseEvents = false;
+#endif
 
 		private List<IJointLockState> tgt = null;
 

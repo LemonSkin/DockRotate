@@ -52,7 +52,7 @@ namespace DockRotate
 		[KSPEvent(
 			guiName = "#DCKROT_weld",
 			guiActive = false,
-			guiActiveUnfocused = true,
+			guiActiveUnfocused = DEBUGMODE,
 			externalToEVAOnly = true,
 			unfocusedRange = 5f,
 			guiActiveEditor = false
@@ -147,7 +147,7 @@ namespace DockRotate
 		}
 
 		[KSPEvent(
-			guiActive = true,
+			guiActive = DEBUGMODE,
 			groupName = DEBUGGROUP,
 			groupDisplayName = DEBUGGROUP
 		)]
@@ -157,7 +157,7 @@ namespace DockRotate
 		}
 
 		[KSPEvent(
-			guiActive = true,
+			guiActive = DEBUGMODE,
 			groupName = DEBUGGROUP,
 			groupDisplayName = DEBUGGROUP
 		)]
@@ -306,7 +306,7 @@ namespace DockRotate
 			}
 
 			welder = hasJointMotion ? JointWelder.get(jointMotion.joint, false) : null;
-			WeldEvent.guiActiveUnfocused = welder != null;
+			WeldEvent.guiActiveUnfocused = DEBUGMODE && welder != null;
 
 			if (hasJointMotion && jointMotion.joint.Host == part && !frozenFlag) {
 				float snap = autoSnapStep();
@@ -330,7 +330,8 @@ namespace DockRotate
 
 		private static bool usingStockRotation(ModuleDockingNode node)
 		{
-			if (!node)
+			// with canRotate disabled, a targetAngle saved by stock rotation has no effect
+			if (!node || !node.canRotate)
 				return false;
 			return node.IsRotating || !node.targetAngle.isZero();
 		}
