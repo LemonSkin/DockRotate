@@ -28,6 +28,12 @@ Stock docking port rotation is disabled when DockRotate is installed, because bo
 
 ( ** ) DockRotate can be compatible with **Kerbal Joint Reinforcement**. KJR configuration may need an update: see https://forum.kerbalspaceprogram.com/index.php?/topic/170484-dockrotate&do=findComment&comment=3305721 and https://forum.kerbalspaceprogram.com/index.php?/topic/170484-14-dockrotate&do=findComment&comment=3424519
 
+# Requirements
+
+DockRotate needs **ModuleManager**, which is not included: install it separately if you don't have it already. Without it, docking ports won't have any rotation controls.
+
+Forum page: https://forum.kerbalspaceprogram.com/index.php?/topic/50533-modulemanager/
+
 # Welding
 
 Engineers in EVA can weld a couple of docked ports: right click on one of the ports from less than 5 meters, and choose "Weld". Both ports are removed, and the parts behind them are joined directly.

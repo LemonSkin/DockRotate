@@ -114,19 +114,9 @@ if (-not $Zip) {
 	$Zip = "$root\tmp\$name-$version$suffix.zip"
 }
 
-# ModuleManager is part of the release
-
-$mm = @(Get-ChildItem -LiteralPath "$KspDir\GameData" -File |
-	Where-Object { $_.Name -like 'ModuleManager.*.dll' })
-if ($mm.Count -ne 1) {
-	Stop-Script "there should be one ModuleManager.*.dll in GameData, there are $($mm.Count): $($mm.Name -join ', ')"
-}
-
 # zip entry name -> source file
 
 $files = [ordered]@{
-	"GameData/$($mm[0].Name)" = $mm[0].FullName
-	'GameData/ModuleManagerLicense.md' = "$root\ModuleManagerLicense.md"
 	"GameData/$name/$name.dll" = $dll
 	"GameData/$name/$name.debugdll" = $debugDll
 	"GameData/$name/README.md" = "$root\README.md"
